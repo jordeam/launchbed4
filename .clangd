@@ -1,0 +1,8 @@
+InlayHints:
+  ParameterNames: No
+CompileFlags:
+  # compile_commands.json do preset ativo é copiado para a raiz
+  # (cmake.copyCompileCommands em .vscode/settings.json / make configure)
+  CompilationDatabase: .
+  Add: [--target=arm-none-eabi]
+  Remove: [-fcyclomatic-complexity]

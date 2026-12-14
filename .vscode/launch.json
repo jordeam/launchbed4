@@ -1,0 +1,59 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug F411 (ST-Link)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "openocd",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/build/f411-debug/launchbed4.elf",
+      "device": "STM32F411CE",
+      "configFiles": ["interface/stlink.cfg", "target/stm32f4x.cfg"],
+      "svdFile": "${workspaceFolder}/STM32F411.svd",
+      "gdbPath": "gdb-multiarch",
+      "runToEntryPoint": "main",
+      "preLaunchTask": "CMake: build",
+      "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+    },
+    {
+      "name": "Attach F411 (running)",
+      "type": "cortex-debug",
+      "request": "attach",
+      "servertype": "openocd",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/build/f411-debug/launchbed4.elf",
+      "configFiles": ["interface/stlink.cfg", "target/stm32f4x.cfg"],
+      "svdFile": "${workspaceFolder}/STM32F411.svd",
+      "gdbPath": "gdb-multiarch",
+      "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+    },
+    {
+      "name": "Debug F722 (ST-Link)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "openocd",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/build/f722-debug/launchbed4.elf",
+      "device": "STM32F722RE",
+      "configFiles": ["interface/stlink.cfg", "target/stm32f7x.cfg"],
+      "svdFile": "${workspaceFolder}/STM32F722.svd",
+      "gdbPath": "gdb-multiarch",
+      "runToEntryPoint": "main",
+      "preLaunchTask": "CMake: build",
+      "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+    },
+    {
+      "name": "Attach F722 (running)",
+      "type": "cortex-debug",
+      "request": "attach",
+      "servertype": "openocd",
+      "cwd": "${workspaceFolder}",
+      "executable": "${workspaceFolder}/build/f722-debug/launchbed4.elf",
+      "configFiles": ["interface/stlink.cfg", "target/stm32f7x.cfg"],
+      "svdFile": "${workspaceFolder}/STM32F722.svd",
+      "gdbPath": "gdb-multiarch",
+      "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+    }
+  ]
+}

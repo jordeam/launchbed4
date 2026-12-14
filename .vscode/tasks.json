@@ -1,0 +1,19 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Flash F411",
+      "type": "shell",
+      "command": "openocd -f interface/stlink.cfg -f target/stm32f4x.cfg -c \"program build/f411-debug/launchbed4.elf verify reset exit\"",
+      "dependsOn": "CMake: build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Flash F722",
+      "type": "shell",
+      "command": "openocd -f interface/stlink.cfg -f target/stm32f7x.cfg -c \"program build/f722-debug/launchbed4.elf verify reset exit\"",
+      "dependsOn": "CMake: build",
+      "problemMatcher": []
+    }
+  ]
+}

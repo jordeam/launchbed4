@@ -1,0 +1,9 @@
+CommentPragmas: '^'
+# Or completely disable comment formatting:
+ReflowComments: false
+BasedOnStyle: LLVM
+IndentWidth: 2
+TabWidth: 2
+UseTab: Never
+AccessModifierOffset: -2
+ColumnLimit: 0

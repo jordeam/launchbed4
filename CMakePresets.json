@@ -1,0 +1,46 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/arm-gcc.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "f411-debug",
+      "displayName": "F411 Debug",
+      "inherits": "base",
+      "cacheVariables": { "MCU": "F411" }
+    },
+    {
+      "name": "f411-release",
+      "displayName": "F411 Release",
+      "inherits": "f411-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "f722-debug",
+      "displayName": "F722 Debug",
+      "inherits": "base",
+      "cacheVariables": { "MCU": "F722" }
+    },
+    {
+      "name": "f722-release",
+      "displayName": "F722 Release",
+      "inherits": "f722-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "f411-debug",   "configurePreset": "f411-debug" },
+    { "name": "f411-release", "configurePreset": "f411-release" },
+    { "name": "f722-debug",   "configurePreset": "f722-debug" },
+    { "name": "f722-release", "configurePreset": "f722-release" }
+  ]
+}
