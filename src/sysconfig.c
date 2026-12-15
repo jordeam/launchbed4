@@ -61,8 +61,108 @@ void SysTick_Init_1ms(void) {
   }
 }
 
-void TIM1_PWM_Init(void)
-{
+#if defined(MCU_F7)
+/*
+ * Converte o dead time em ns para o campo DTG do TIM1->BDTR (CKD = 00,
+ * tDTS = 1 / TIM1_CLK_FREQ). Faixas do DTG[7:5]:
+ *   0xx : DT = DTG[7:0]          * tDTS   (0 ..  127 tDTS)
+ *   10x : DT = (64 + DTG[5:0]) * 2  * tDTS (128 ..  254 tDTS)
+ *   110 : DT = (32 + DTG[4:0]) * 8  * tDTS (256 ..  504 tDTS)
+ *   111 : DT = (32 + DTG[4:0]) * 16 * tDTS (512 .. 1008 tDTS)
+ * Arredonda para cima (nunca menos dead time que o pedido).
+ */
+static uint32_t tim1_dead_time_dtg(uint32_t dead_time_ns) {
+  uint32_t ticks = (uint32_t)(((uint64_t)dead_time_ns * TIM1_CLK_FREQ + 999999999ULL) / 1000000000ULL);
+
+  if (ticks <= 127U) return ticks;
+  if (ticks <= 254U) return 0x80U | ((ticks + 1U) / 2U - 64U);
+  if (ticks <= 504U) return 0xC0U | ((ticks + 7U) / 8U - 32U);
+  if (ticks <= 1008U) return 0xE0U | ((ticks + 15U) / 16U - 32U);
+  return 0xFFU;   // máximo possível (~4.7 us a 216 MHz)
+}
+
+/*
+ * TIM1 PWM trifásico complementar (F722), edge-aligned, PWM mode 1:
+ *   fase 1: CH1 PA8  / CH1N PB13 -> CCR1 (duty)
+ *   fase 2: CH2 PA9  / CH2N PB14 -> CCR2 (duty_ch2)
+ *   fase 3: CH3 PA10 / CH3N PB1  -> CCR3 (duty_ch3)
+ * Todas as saídas ativas em nível alto (CHx = high side, CHxN = low side),
+ * dead time DEAD_TIME_NS. Com MOE = 0 (inclusive com o core parado no
+ * debugger, DBG_TIM1_STOP) as 6 saídas vão para o nível idle = LOW.
+ */
+void TIM1_PWM_Init(void) {
+    /* === Clocks === */
+    RCC->APB2ENR |= RCC_APB2ENR_TIM1EN;
+    RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN | RCC_AHB1ENR_GPIOBEN;
+    (void)RCC->APB2ENR;
+
+    /* === TIM1 basic config (MOE = 0 até o fim) === */
+    TIM1->CR1  = 0;
+    TIM1->BDTR = 0;
+    TIM1->PSC  = 0;                // prescaler mínimo
+    TIM1->ARR  = TIM1_ARR_VAL;     // PWM_FREQ_HZ, calculado de TIM1_CLK_FREQ (params_config.h)
+    TIM1->RCR  = 0;                // sem repetição
+    TIM1->CR1  = TIM_CR1_ARPE;     // preload ARR, edge-aligned, up, CKD = 00
+
+    /* === PWM mode 1 (110) com preload nos 3 canais === */
+    TIM1->CCMR1 =
+        (6U << TIM_CCMR1_OC1M_Pos) | TIM_CCMR1_OC1PE |
+        (6U << TIM_CCMR1_OC2M_Pos) | TIM_CCMR1_OC2PE;
+    TIM1->CCMR2 =
+        (6U << TIM_CCMR2_OC3M_Pos) | TIM_CCMR2_OC3PE;
+
+    /* === Duty inicial 0: CHx LOW, CHxN HIGH (low sides ligados) === */
+    TIM1->CCR1 = 0;
+    TIM1->CCR2 = 0;
+    TIM1->CCR3 = 0;
+
+    /* === CR2: TRGO = update (dispara TIM3); OISx = OISxN = 0 (idle LOW) === */
+    TIM1->CR2 = (2UL << TIM_CR2_MMS_Pos);
+
+    /* === Saídas principais e complementares, polaridade ativa alta === */
+    TIM1->CCER =
+        TIM_CCER_CC1E | TIM_CCER_CC1NE |
+        TIM_CCER_CC2E | TIM_CCER_CC2NE |
+        TIM_CCER_CC3E | TIM_CCER_CC3NE;
+
+    /* === Dead time + OSSR/OSSI: com MOE = 0 as saídas são forçadas ao
+           nível idle (LOW) em vez de ficarem flutuando (Hi-Z) === */
+    TIM1->BDTR = TIM_BDTR_OSSR | TIM_BDTR_OSSI |
+                 (tim1_dead_time_dtg(DEAD_TIME_NS) << TIM_BDTR_DTG_Pos);
+
+    /* === Carrega ARR/CCR/PSC dos shadow registers === */
+    TIM1->EGR = TIM_EGR_UG;
+    TIM1->SR  = 0;
+
+    /* === GPIO: só agora passa os pinos para AF1 (TIM1), já em idle LOW ===
+       PA8, PA9, PA10 (CH1..3) e PB13, PB14, PB1 (CH1N..3N) */
+    const uint32_t pa = (1U << 8) | (1U << 9) | (1U << 10);
+    const uint32_t pb = (1U << 13) | (1U << 14) | (1U << 1);
+    for (int i = 0; i < 16; i++) {
+      if (pa & (1U << i)) {
+        GPIOA->OSPEEDR |=  (3U << (i * 2));                 // very high speed
+        GPIOA->PUPDR   &= ~(3U << (i * 2));                 // sem pull
+        GPIOA->OTYPER  &= ~(1U << i);                       // push-pull
+        GPIOA->AFR[i >> 3] = (GPIOA->AFR[i >> 3] & ~(0xFU << ((i & 7) * 4)))
+                           | (1U << ((i & 7) * 4));         // AF1
+        GPIOA->MODER = (GPIOA->MODER & ~(3U << (i * 2))) | (2U << (i * 2));
+      }
+      if (pb & (1U << i)) {
+        GPIOB->OSPEEDR |=  (3U << (i * 2));
+        GPIOB->PUPDR   &= ~(3U << (i * 2));
+        GPIOB->OTYPER  &= ~(1U << i);
+        GPIOB->AFR[i >> 3] = (GPIOB->AFR[i >> 3] & ~(0xFU << ((i & 7) * 4)))
+                           | (1U << ((i & 7) * 4));
+        GPIOB->MODER = (GPIOB->MODER & ~(3U << (i * 2))) | (2U << (i * 2));
+      }
+    }
+
+    /* === Libera as saídas (o contador só parte em sysconfig, CEN) === */
+    TIM1->BDTR |= TIM_BDTR_MOE;
+}
+
+#else /* MCU_F4: Blackpill, só CH1N (PB13) e CH2N (PB14) */
+void TIM1_PWM_Init(void) {
     /* === Clocks === */
     RCC->APB2ENR |= RCC_APB2ENR_TIM1EN;
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOBEN;
@@ -109,6 +209,7 @@ void TIM1_PWM_Init(void)
 
     TIM1->CCR2 = TIM1_CCR1_DUTY(DUTY_MAX);
 }
+#endif
 
 #define HSE_STARTUP_TIMEOUT_LOOPS 100000U
 

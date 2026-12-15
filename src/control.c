@@ -79,7 +79,9 @@ void pca_control(void) {
   pulse_counter++;
 
 #ifndef SIMULATION
-  TIM1->CCR1 = TIM1_CCR1_DUTY(duty);
+  TIM1->CCR1 = TIM1_CCR1_DUTY(0.25f);
+  TIM1->CCR2 = TIM1_CCR1_DUTY(0.5f);
+  TIM1->CCR3 = TIM1_CCR1_DUTY(0.75f);
 #endif
 
 #ifdef DATA_LOG

@@ -13,6 +13,11 @@
 #endif
 #define TIM1_ARR_VAL ((TIM1_CLK_FREQ / PWM_FREQ_HZ) - 1)
 
+// Dead time entre CHx e CHxN (PWM complementar, F722 trifásico)
+// Resolução a 216 MHz: 4.63 ns (até 588 ns); 400 ns -> DTG = 87 -> 403 ns
+// (arredonda para cima: nunca menos que o pedido)
+#define DEAD_TIME_NS 400UL
+
 //
 // ADC
 //

@@ -8,7 +8,7 @@
 /* ========================== Constantes ========================== */
 
 // Constants for ADC acquisition
-#define ADC_SAMPLES 8 // number of samples in ADC1
+#define ADC_SAMPLES 9 // number of samples in ADC1
 
 // Just for records, coefficients are evaluated before.
 #define TRANSF_RELATION               1.27f  // TODO: confirm this value
@@ -45,6 +45,8 @@ extern float v_cap_f;
 
 // Evaluated duty cycle to set in PWM
 extern float duty;
+extern float duty_ch2;   // F722: fase 2 (TIM1 CH2/CH2N)
+extern float duty_ch3;   // F722: fase 3 (TIM1 CH3/CH3N)
 
 static inline float sat(float x) {
   if (x > 1)
