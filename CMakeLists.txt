@@ -22,6 +22,7 @@ set (COMMON_SOURCES
         "./src/leds.c"
         "./src/syscalls.c"
         "./src/sysconfig.c"
+        "./src/can.c"
         )
 
 set (COMMON_DEFINES

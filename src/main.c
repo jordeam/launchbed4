@@ -4,6 +4,7 @@
 
 #include "pbit.h"
 #include "mcu.h"
+#include "can.h"
 
 #include "cotask.h"
 #include "params_config.h"
@@ -13,7 +14,8 @@
 #include "leds.h"
 #include "pins.h"
 
-struct led_code led_status = { 0, 2, 100, 1000};
+struct led_code led_status = { 0, 3, 100, 1000, gpio: PORT(LED_GREEN), bit: BIT(LED_GREEN), inv: true};
+struct led_code led_error = { 0, 1, 100, 1000, gpio: PORT(LED_RED), bit: BIT(LED_RED), inv: true};
 
 #if defined(MCU_F7)
 /* Símbolos gerados pelo linker (STM32F722RETx_FLASH.ld) */
@@ -35,8 +37,11 @@ static void Copy_FastTextToRAM(void) {
 }
 #endif
 
-uint32_t led_status_blink(void *env) {
-  return led_code_gen(1, env);
+// receiving: define this anywhere in your code (it overrides the empty default)
+void can_rx_callback(const can_msg_t *msg) {
+  if (!msg->extended && msg->id == 0x200) {
+    // msg->data[0..msg->dlc-1]
+  }
 }
 
 int main(void) {
@@ -48,10 +53,22 @@ int main(void) {
 
   cotask_init();
 
+
+  // in main(), after sysconfig():
+  if (!can_init()) { /* transceiver/wiring problem */ }
+
+  // sending
+  can_msg_t tx = { .id = 0x123, .dlc = 2, .data = { 0xAB, 0xCD } };
+  can_send(&tx);          // false = all 3 mailboxes busy
+
   pca_control_init();
 
+  LOW(LED_GREEN);
+  LOW(LED_RED);
+
   // configuring LEDs to blink
-  cotask_add(led_status_blink, 0, &led_status, true);
+  cotask_add(led_code_gen, MS2TICS(1000), &led_status, true);
+  cotask_add(led_code_gen, MS2TICS(1000), &led_error, false);
 
   cotask_loop();
   return 0;

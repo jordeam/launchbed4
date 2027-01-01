@@ -1,11 +1,12 @@
 #include "pins.h"
-#include "mcu.h"
+// #include "mcu.h"
 
 #include "params_config.h"
 #include "control.h"
 
 #include "sysconfig.h"
 #include "pbit.h"
+#include "stm32f722xx.h"
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -37,10 +38,12 @@ static void GPIO_Init_CMSIS(void) {
   /* 2. Resetar Saídas (WritePin RESET) */
   // Usamos o registrador BSRR. A metade superior (bits 16-31) reseta os pinos.
   GPIOA->BSRR = (BIT(SIGINT) | BIT(SIGADC)) << 16;
-  GPIOC->BSRR = BIT(LED1) << 16;
+  GPIOB->BSRR = BIT(LED_RED) << 16;
+  GPIOC->BSRR = BIT(LED_GREEN) << 16;
 
   /* 3. Configurar Outputs (Push-Pull, No Pull, Low Speed) */
-  Configure_GPIO_Output_Simple(GPIOC, BIT(LED1));
+  Configure_GPIO_Output_Simple(GPIOC, BIT(LED_GREEN));
+  Configure_GPIO_Output_Simple(GPIOB, BIT(LED_RED));
   Configure_GPIO_Output_Simple(GPIOA, BIT(SIGINT) | BIT(SIGADC));
 }
 
@@ -61,7 +64,6 @@ void SysTick_Init_1ms(void) {
   }
 }
 
-#if defined(MCU_F7)
 /*
  * Converte o dead time em ns para o campo DTG do TIM1->BDTR (CKD = 00,
  * tDTS = 1 / TIM1_CLK_FREQ). Faixas do DTG[7:5]:
@@ -91,6 +93,7 @@ static uint32_t tim1_dead_time_dtg(uint32_t dead_time_ns) {
  * debugger, DBG_TIM1_STOP) as 6 saídas vão para o nível idle = LOW.
  */
 void TIM1_PWM_Init(void) {
+  // TODO: PWM frequency is at 122kHz; switches are inverted
     /* === Clocks === */
     RCC->APB2ENR |= RCC_APB2ENR_TIM1EN;
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN | RCC_AHB1ENR_GPIOBEN;
@@ -117,13 +120,23 @@ void TIM1_PWM_Init(void) {
     TIM1->CCR3 = 0;
 
     /* === CR2: TRGO = update (dispara TIM3); OISx = OISxN = 0 (idle LOW) === */
-    TIM1->CR2 = (2UL << TIM_CR2_MMS_Pos);
+    // TIM1->CR2 = (2UL << TIM_CR2_MMS_Pos);
+    // Outputs go to high in idle mode
+    TIM1->CR2 = (2UL << TIM_CR2_MMS_Pos)                       // TRGO = update (TIM3)
+          | TIM_CR2_OIS1 | TIM_CR2_OIS1N
+          | TIM_CR2_OIS2 | TIM_CR2_OIS2N
+          | TIM_CR2_OIS3 | TIM_CR2_OIS3N;                  // idle HIGH = off with active-low drivers
+    // /* === Saídas principais e complementares, polaridade ativa alta === */
+    // TIM1->CCER =
+    //     TIM_CCER_CC1E | TIM_CCER_CC1NE |
+    //     TIM_CCER_CC2E | TIM_CCER_CC2NE |
+    //     TIM_CCER_CC3E | TIM_CCER_CC3NE;
 
-    /* === Saídas principais e complementares, polaridade ativa alta === */
+    // Outputs are active low
     TIM1->CCER =
-        TIM_CCER_CC1E | TIM_CCER_CC1NE |
-        TIM_CCER_CC2E | TIM_CCER_CC2NE |
-        TIM_CCER_CC3E | TIM_CCER_CC3NE;
+      TIM_CCER_CC1E | TIM_CCER_CC1NE | TIM_CCER_CC1P | TIM_CCER_CC1NP |
+      TIM_CCER_CC2E | TIM_CCER_CC2NE | TIM_CCER_CC2P | TIM_CCER_CC2NP |
+      TIM_CCER_CC3E | TIM_CCER_CC3NE | TIM_CCER_CC3P | TIM_CCER_CC3NP;
 
     /* === Dead time + OSSR/OSSI: com MOE = 0 as saídas são forçadas ao
            nível idle (LOW) em vez de ficarem flutuando (Hi-Z) === */
@@ -161,141 +174,9 @@ void TIM1_PWM_Init(void) {
     TIM1->BDTR |= TIM_BDTR_MOE;
 }
 
-#else /* MCU_F4: Blackpill, só CH1N (PB13) e CH2N (PB14) */
-void TIM1_PWM_Init(void) {
-    /* === Clocks === */
-    RCC->APB2ENR |= RCC_APB2ENR_TIM1EN;
-    RCC->AHB1ENR |= RCC_AHB1ENR_GPIOBEN;
-
-    /* === GPIO PB13 / PB14 → AF1 (TIM1_CH1N / CH2N) === */
-    GPIOB->MODER &= ~((3 << (13*2)) | (3 << (14*2)));
-    GPIOB->MODER |=  ((2 << (13*2)) | (2 << (14*2)));
-
-    GPIOB->AFR[1] &= ~((0xF << ((13-8)*4)) | (0xF << ((14-8)*4)));
-    GPIOB->AFR[1] |=  ((1 << ((13-8)*4)) | (1 << ((14-8)*4)));
-
-    GPIOB->OSPEEDR |= ((3 << (13*2)) | (3 << (14*2)));
-    GPIOB->PUPDR   &= ~((3 << (13*2)) | (3 << (14*2)));
-
-    /* === TIM1 basic config === */
-    TIM1->PSC = 0;                 // prescaler mínimo
-    TIM1->ARR = TIM1_ARR_VAL;      // PWM_FREQ_HZ, calculado de TIM1_CLK_FREQ (params_config.h)
-    TIM1->RCR = 0;                 // sem repetição
-    TIM1->CR1 = TIM_CR1_ARPE;      // preload ARR
-
-    /* === PWM Mode 110, preload habilitado === */
-    TIM1->CCMR1 =
-        (6 << TIM_CCMR1_OC1M_Pos) | TIM_CCMR1_OC1PE |
-        (6 << TIM_CCMR1_OC2M_Pos) | TIM_CCMR1_OC2PE;
-
-    /* === Habilita saídas principais E complementares === */
-    TIM1->CCER =
-        TIM_CCER_CC1E  | TIM_CCER_CC1NE |
-        TIM_CCER_CC2E  | TIM_CCER_CC2NE |
-      TIM_CCER_CC1NP;
-
-    /* === Break & Dead-Time === */
-    TIM1->BDTR = TIM_BDTR_MOE;   // 🔴 ESSENCIAL: libera saídas do TIM1
-
-    /* === Atualiza registradores === */
-    TIM1->EGR = TIM_EGR_UG;
-
-    /* === Start timer === */
-    /* TIM1->CR1 |= TIM_CR1_CEN; */
-
-    /// CR2 : Set Master Mode to Trigger on Update Event(MMS = 010)
-    TIM1->CR2 &= ~TIM_CR2_MMS;
-    TIM1->CR2 |= (2UL << TIM_CR2_MMS_Pos); // 0b010 = Update event as TRGO
-
-    TIM1->CCR2 = TIM1_CCR1_DUTY(DUTY_MAX);
-}
-#endif
-
 #define HSE_STARTUP_TIMEOUT_LOOPS 100000U
 
-#if defined(MCU_F4)
-/*
- * STM32F411 clock tree, SYSCLK = 96 MHz (USB OTG FS = 48 MHz exatos)
- *
- *   HSE 25 MHz (Blackpill) / M=25 = 1 MHz -> x N=192 = VCO 192 MHz
- *   HSI 16 MHz (fallback)  / M=8  = 2 MHz -> x N=96  = VCO 192 MHz
- *   VCO / P=2 = 96 MHz SYSCLK
- *   VCO / Q=4 = 48 MHz USB OTG FS (USB precisa do HSE)
- *
- *   AHB  = 96 MHz (HPRE  /1)
- *   APB1 = 48 MHz (PPRE1 /2, máx 50)  -> timers APB1 (TIM2..5) = 96 MHz
- *   APB2 = 96 MHz (PPRE2 /1, máx 100) -> timers APB2 (TIM1,9..11) = 96 MHz
- *
- * Define USE_INTERNAL_CLOCK para forçar HSI. Sem ele, usa HSE e cai para HSI
- * se o cristal não partir.
- */
-void SystemClock_Config(void)
-{
-  uint32_t pll_src = RCC_PLLCFGR_PLLSRC_HSI;
-  uint32_t pll_m   = 8U;
-  uint32_t pll_n   = 100U;
 
-  /* 1. Garante HSI ligado (clock atual após reset) */
-  RCC->CR |= RCC_CR_HSION;
-  while (!(RCC->CR & RCC_CR_HSIRDY));
-
-#ifndef USE_INTERNAL_CLOCK
-  RCC->CR &= ~RCC_CR_HSEBYP;
-  RCC->CR |= RCC_CR_HSEON;
-  for (uint32_t t = 0; t < HSE_STARTUP_TIMEOUT_LOOPS; t++) {
-    if (RCC->CR & RCC_CR_HSERDY) {
-      pll_src = RCC_PLLCFGR_PLLSRC_HSE;
-      pll_m   = 25U;     // 25 MHz / 25 = 1 MHz
-      pll_n   = 192U;    // VCO = 192 MHz
-      break;
-    }
-  }
-  if (pll_src != RCC_PLLCFGR_PLLSRC_HSE) {
-    RCC->CR &= ~RCC_CR_HSEON;   // cristal não partiu: segue com HSI
-  }
-#endif
-  /* 3. Desabilita PLL antes de configurar (VOS só muda com PLL desligado) */
-  RCC->CR &= ~RCC_CR_PLLON;
-  while (RCC->CR & RCC_CR_PLLRDY);
-
-  /* 4. Clock do PWR + Voltage Scale 1 (VOS = 11, até 100 MHz) */
-  RCC->APB1ENR |= RCC_APB1ENR_PWREN;
-  (void)RCC->APB1ENR;           // espera o clock do PWR ficar ativo
-  PWR->CR |= PWR_CR_VOS;
-
-  /* 5. Flash: 3 WS para 90 < HCLK <= 100 MHz @ 2.7–3.6 V
-        + prefetch + caches de instrução/dados (ART do F4) */
-  FLASH->ACR = FLASH_ACR_ICEN | FLASH_ACR_DCEN | FLASH_ACR_PRFTEN |
-               FLASH_ACR_LATENCY_3WS;
-  while ((FLASH->ACR & FLASH_ACR_LATENCY) != FLASH_ACR_LATENCY_3WS);
-
-  /* 6. Configura PLL */
-  RCC->PLLCFGR =
-    (pll_m << RCC_PLLCFGR_PLLM_Pos) |
-    (pll_n << RCC_PLLCFGR_PLLN_Pos) |
-    (0U    << RCC_PLLCFGR_PLLP_Pos) |   // /2 -> SYSCLK 96 MHz
-    (4U    << RCC_PLLCFGR_PLLQ_Pos) |   // /4 -> USB 48 MHz
-    pll_src;
-
-  /* 7. Habilita PLL */
-  RCC->CR |= RCC_CR_PLLON;
-  while (!(RCC->CR & RCC_CR_PLLRDY));
-
-  /* 8. Configura prescalers (SW continua = HSI aqui) */
-  RCC->CFGR = RCC_CFGR_HPRE_DIV1    // AHB  = 96 MHz
-            | RCC_CFGR_PPRE1_DIV2   // APB1 = 48 MHz
-            | RCC_CFGR_PPRE2_DIV1;  // APB2 = 96 MHz
-
-  /* 9. Seleciona PLL como SYSCLK */
-  RCC->CFGR &= ~RCC_CFGR_SW;
-  RCC->CFGR |= RCC_CFGR_SW_PLL;
-  while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL);
-
-  /* 10. Atualiza SystemCoreClock (usa HSE_VALUE = 25 MHz) */
-  SystemCoreClockUpdate();
-}
-
-#elif defined(MCU_F7)
 /*
  * STM32F722 clock tree, SYSCLK = 216 MHz (máximo, exige Over-Drive)
  *
@@ -379,7 +260,6 @@ void SystemClock_Config(void)
   /* 9. Atualiza SystemCoreClock -> 216 MHz */
   SystemCoreClockUpdate();
 }
-#endif
 
 void Periph_Config(void) {
   RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN | RCC_AHB1ENR_GPIOBEN | RCC_AHB1ENR_DMA2EN;
@@ -409,18 +289,6 @@ void ADCx_Init(void) {
 
   // 2. Configura EXTSEL primeiro
   ADC1->CR2 &= ~ADC_CR2_EXTSEL_Msk;
-
-#if defined(MCU_F4)
-  ADC1->CR2 |= ADC_CR2_EXTSEL_3; // F4: 1000 = TIM3_TRGO
-
-  // 3. Habilita EXTEN
-  ADC1->CR2 |= ADC_CR2_EXTEN_0;
-#else
-  // F7: a tabela EXTSEL é diferente e NÃO tem TIM3_TRGO
-  // (1000 = TIM8_TRGO2, 0110 = TIM3_CC4). A conversão é disparada por
-  // software (ADC_CR2_SWSTART) no TIM3_IRQHandler, como no F722 original.
-  // EXTEN = 00: trigger externo desabilitado.
-#endif
 
   // Modo scan
   ADC1->CR1 = ADC_CR1_SCAN;
@@ -515,13 +383,11 @@ void sysconfig(void) {
   DBGMCU->APB2FZ |= DBGMCU_APB2_FZ_DBG_TIM1_STOP;
   DBGMCU->APB1FZ |= DBGMCU_APB1_FZ_DBG_TIM3_STOP;
 
-#if defined(MCU_F7)
   // Caches L1 do Cortex-M7. Todas as variáveis (inclusive adc1_buffer, escrito
   // por DMA) ficam na DTCM (ver STM32F722RETx_FLASH.ld), que não passa pelo
   // D-cache, então não há problema de coerência com o DMA.
   SCB_EnableICache();
   SCB_EnableDCache();
-#endif
 
   SystemClock_Config();
   GPIO_Init_CMSIS();
@@ -559,9 +425,6 @@ void sysconfig(void) {
 
   // 5. ATIVAÇÃO SINCRONIZADA
   // Primeiro habilita os triggers nos ADCs
-#if defined(MCU_F4)
-  ADC1->CR2 |= (1 << ADC_CR2_EXTEN_Pos);   // F4: TIM3_TRGO, borda de subida
-#endif                                     // F7: SWSTART no TIM3_IRQHandler
 
   SysTick_Init_1ms();
 }
